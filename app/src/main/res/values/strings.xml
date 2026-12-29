@@ -4,4 +4,6 @@
     <string name="channel_alarm_desc">Urgent full-screen alarm notifications when a scheduled call is due.</string>
     <string name="channel_missed_name">Missed Call Reminders</string>
     <string name="channel_missed_desc">Notifications for call reminders that went unanswered or occurred while powered off.</string>
+    <string name="channel_prompt_name">Post-Call Quick Prompts</string>
+    <string name="channel_prompt_desc">One-tap 1–24 hour callback reminder prompts after missed or ended calls in Phone by Google.</string>
 </resources>

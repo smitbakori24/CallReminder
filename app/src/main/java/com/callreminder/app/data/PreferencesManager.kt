@@ -27,6 +27,26 @@ class PreferencesManager(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_COMPLETE_ON_CALL, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_COMPLETE_ON_CALL, value).apply()
 
+    var missedCallPromptEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MISSED_CALL_PROMPT, true)
+        set(value) = prefs.edit().putBoolean(KEY_MISSED_CALL_PROMPT, value).apply()
+
+    var afterCallPromptEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AFTER_CALL_PROMPT, true)
+        set(value) = prefs.edit().putBoolean(KEY_AFTER_CALL_PROMPT, value).apply()
+
+    var directCallEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DIRECT_CALL, false)
+        set(value) = prefs.edit().putBoolean(KEY_DIRECT_CALL, value).apply()
+
+    var lastPhoneState: String
+        get() = prefs.getString(KEY_LAST_PHONE_STATE, "IDLE") ?: "IDLE"
+        set(value) = prefs.edit().putString(KEY_LAST_PHONE_STATE, value).apply()
+
+    var lastHandledCallDateMillis: Long
+        get() = prefs.getLong(KEY_LAST_HANDLED_CALL_DATE, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_HANDLED_CALL_DATE, value).apply()
+
     companion object {
         private const val PREFS_NAME = "call_reminder_prefs"
         private const val KEY_DEFAULT_SNOOZE_MIN = "default_snooze_min"
@@ -34,5 +54,10 @@ class PreferencesManager(context: Context) {
         private const val KEY_VIBRATE = "vibrate_enabled"
         private const val KEY_PLAY_SOUND = "play_sound_enabled"
         private const val KEY_AUTO_COMPLETE_ON_CALL = "auto_complete_on_call"
+        private const val KEY_MISSED_CALL_PROMPT = "missed_call_prompt"
+        private const val KEY_AFTER_CALL_PROMPT = "after_call_prompt"
+        private const val KEY_DIRECT_CALL = "direct_call_enabled"
+        private const val KEY_LAST_PHONE_STATE = "last_phone_state"
+        private const val KEY_LAST_HANDLED_CALL_DATE = "last_handled_call_date"
     }
 }

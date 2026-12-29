@@ -89,4 +89,31 @@ class CallReminderLogicTest {
         assertEquals(0, result.get(Calendar.SECOND))
         assertEquals(0, result.get(Calendar.MILLISECOND))
     }
+
+    @Test
+    fun contactShareParser_parsesTelUriPlainTextAndVCard() {
+        val tel = com.callreminder.app.util.ContactShareParser.parseSharedText("tel:+919876543210")
+        assertNotNull(tel)
+        assertEquals("", tel!!.name)
+        assertEquals("+919876543210", tel.phoneNumber)
+
+        val plain = com.callreminder.app.util.ContactShareParser.parseSharedText("Dr. Patel\n+91 98765 43210")
+        assertNotNull(plain)
+        assertEquals("Dr. Patel", plain!!.name)
+        assertEquals("+91 98765 43210", plain.phoneNumber)
+
+        val vcard = """
+            BEGIN:VCARD
+            VERSION:3.0
+            FN:Mom
+            TEL;TYPE=CELL:+91 91234 56789
+            END:VCARD
+        """.trimIndent()
+        val card = com.callreminder.app.util.ContactShareParser.parseSharedText(vcard)
+        assertNotNull(card)
+        assertEquals("Mom", card!!.name)
+        assertEquals("+91 91234 56789", card.phoneNumber)
+
+        assertNull(com.callreminder.app.util.ContactShareParser.parseSharedText("no phone number here"))
+    }
 }

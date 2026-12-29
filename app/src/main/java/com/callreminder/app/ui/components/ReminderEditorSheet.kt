@@ -1,23 +1,27 @@
 package com.callreminder.app.ui.components
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,8 +29,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CallMade
+import androidx.compose.material.icons.rounded.CallMissed
+import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Repeat
@@ -36,12 +44,14 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +61,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,14 +71,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.callreminder.app.data.CallReminder
 import com.callreminder.app.data.ReminderStatus
 import com.callreminder.app.data.RepeatRule
+import com.callreminder.app.ui.theme.CallGreen
+import com.callreminder.app.ui.theme.MissedRed
+import com.callreminder.app.util.CallLogHelper
+import com.callreminder.app.util.RecentCallEntry
+import com.callreminder.app.util.RecentCallType
 import com.callreminder.app.util.TimeFormatter
 import java.util.Calendar
 import java.util.TimeZone
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,7 +102,7 @@ fun ReminderEditorSheet(
         when {
             editingReminder != null && editingReminder.scheduledTimeMillis > now + 60_000L ->
                 editingReminder.scheduledTimeMillis
-            else -> ((now + 15 * 60_000L) / 60_000L) * 60_000L
+            else -> ((now + 60 * 60_000L) / 60_000L) * 60_000L
         }
     }
 
@@ -93,9 +111,13 @@ fun ReminderEditorSheet(
     var note by remember(editingReminder) { mutableStateOf(editingReminder?.note ?: "") }
     var repeatRule by remember(editingReminder) { mutableStateOf(editingReminder?.repeatRule ?: RepeatRule.NONE) }
     var scheduledMillis by remember(editingReminder) { mutableStateOf(initialMillis) }
+    var selectedQuickHours by remember { mutableStateOf<Int?>(if (editingReminder == null) 1 else null) }
+    var hourSlider by remember { mutableFloatStateOf(1f) }
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    var showRecentCallsDialog by remember { mutableStateOf(false) }
+    var recentCalls by remember { mutableStateOf<List<RecentCallEntry>>(emptyList()) }
     var phoneError by remember { mutableStateOf<String?>(null) }
     var timeError by remember { mutableStateOf<String?>(null) }
 
@@ -122,6 +144,25 @@ fun ReminderEditorSheet(
         }
     }
 
+    val callLogPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val allowed = grants[Manifest.permission.READ_CALL_LOG] == true ||
+            CallLogHelper.hasCallLogPermission(context)
+        if (allowed) {
+            recentCalls = CallLogHelper.getRecentCalls(context)
+            showRecentCallsDialog = true
+        }
+    }
+
+    val applyQuickHours: (Int) -> Unit = { hours ->
+        val h = hours.coerceIn(1, 24)
+        selectedQuickHours = h
+        hourSlider = h.toFloat()
+        scheduledMillis = System.currentTimeMillis() + h * 3_600_000L
+        timeError = null
+    }
+
     val isPastTime = scheduledMillis <= System.currentTimeMillis() + 5_000L
 
     ModalBottomSheet(
@@ -146,35 +187,61 @@ fun ReminderEditorSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Pick a contact and time — we'll wake you with an alarm-style alert.",
+                text = "Pick from Contacts or Phone by Google Recent Calls, then tap 1–24h or pick a date.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Contact Picker CTA
-            OutlinedButton(
-                onClick = {
-                    val intent = Intent(
-                        Intent.ACTION_PICK,
-                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI
-                    )
-                    contactPickerLauncher.launch(intent)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+            // Contact + Recent Calls Picker row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Contacts,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Pick from Contacts", fontWeight = FontWeight.SemiBold)
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(
+                            Intent.ACTION_PICK,
+                            ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                        )
+                        contactPickerLauncher.launch(intent)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                ) {
+                    Icon(Icons.Rounded.Contacts, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Contacts", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (CallLogHelper.hasCallLogPermission(context)) {
+                            recentCalls = CallLogHelper.getRecentCalls(context)
+                            showRecentCallsDialog = true
+                        } else {
+                            callLogPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_CALL_LOG,
+                                    Manifest.permission.READ_PHONE_STATE
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f))
+                ) {
+                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Recent Calls", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -212,42 +279,41 @@ fun ReminderEditorSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = "Quick schedule",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
+            // Simple one-tap 1–24 hour selector
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                QuickPresetChip("+15 min") {
-                    scheduledMillis = System.currentTimeMillis() + 15 * 60_000L
-                    timeError = null
-                }
-                QuickPresetChip("+30 min") {
-                    scheduledMillis = System.currentTimeMillis() + 30 * 60_000L
-                    timeError = null
-                }
-                QuickPresetChip("+1 hour") {
-                    scheduledMillis = System.currentTimeMillis() + 60 * 60_000L
-                    timeError = null
-                }
-                QuickPresetChip("7:00 PM") {
-                    scheduledMillis = TimeFormatter.nextEveningMillis()
-                    timeError = null
-                }
-                QuickPresetChip("Tomorrow 9 AM") {
-                    scheduledMillis = TimeFormatter.tomorrowMorningMillis()
-                    timeError = null
+                Text(
+                    text = "Quick remind (1–24 hours)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                selectedQuickHours?.let { h ->
+                    Text(
+                        text = "+$h ${if (h == 1) "hr" else "hrs"}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
+            Spacer(modifier = Modifier.height(8.dp))
 
-            Spacer(modifier = Modifier.height(12.dp))
+            CompactHourChipsRow(
+                selectedHours = selectedQuickHours,
+                onSelectHours = applyQuickHours
+            )
+
+            Slider(
+                value = hourSlider,
+                onValueChange = { applyQuickHours(it.roundToInt()) },
+                valueRange = 1f..24f,
+                steps = 22,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -257,7 +323,7 @@ fun ReminderEditorSheet(
                     onClick = { showDatePicker = true },
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp),
+                        .height(50.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -272,7 +338,7 @@ fun ReminderEditorSheet(
                     onClick = { showTimePicker = true },
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp),
+                        .height(50.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -433,6 +499,19 @@ fun ReminderEditorSheet(
         }
     }
 
+    if (showRecentCallsDialog) {
+        RecentCallsDialog(
+            entries = recentCalls,
+            onSelect = { entry ->
+                contactName = entry.name
+                phoneNumber = entry.phoneNumber
+                phoneError = null
+                showRecentCallsDialog = false
+            },
+            onDismiss = { showRecentCallsDialog = false }
+        )
+    }
+
     if (showDatePicker) {
         val localCal = remember(scheduledMillis) {
             Calendar.getInstance().apply { timeInMillis = scheduledMillis }
@@ -482,6 +561,7 @@ fun ReminderEditorSheet(
                                 set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
                             }
                             scheduledMillis = merged.timeInMillis
+                            selectedQuickHours = null
                             timeError = null
                         }
                         showDatePicker = false
@@ -539,6 +619,7 @@ fun ReminderEditorSheet(
                                     hourOfDay = timePickerState.hour,
                                     minute = timePickerState.minute
                                 )
+                                selectedQuickHours = null
                                 timeError = null
                                 showTimePicker = false
                             }
@@ -553,21 +634,98 @@ fun ReminderEditorSheet(
 }
 
 @Composable
-private fun QuickPresetChip(
-    label: String,
-    onClick: () -> Unit
+private fun RecentCallsDialog(
+    entries: List<RecentCallEntry>,
+    onSelect: (RecentCallEntry) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-        )
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = "Recent Calls",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Text(
+                    text = "From Phone by Google call history",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (entries.isEmpty()) {
+                    Text(
+                        text = "No recent calls found.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                    ) {
+                        items(entries) { entry ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelect(entry) }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = when (entry.type) {
+                                        RecentCallType.MISSED -> Icons.Rounded.CallMissed
+                                        RecentCallType.INCOMING -> Icons.Rounded.CallReceived
+                                        RecentCallType.OUTGOING -> Icons.Rounded.CallMade
+                                        RecentCallType.OTHER -> Icons.Rounded.Phone
+                                    },
+                                    contentDescription = null,
+                                    tint = when (entry.type) {
+                                        RecentCallType.MISSED -> MissedRed
+                                        RecentCallType.OUTGOING -> CallGreen
+                                        else -> MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${entry.phoneNumber} • ${TimeFormatter.formatDateTime(entry.dateMillis)}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Close")
+                    }
+                }
+            }
+        }
     }
 }

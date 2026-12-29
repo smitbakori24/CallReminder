@@ -93,7 +93,11 @@ import com.callreminder.app.data.PreferencesManager
 import com.callreminder.app.data.ReminderDatabase
 import com.callreminder.app.data.ReminderStatus
 import com.callreminder.app.data.RepeatRule
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import com.callreminder.app.ui.components.ContactAvatar
+import com.callreminder.app.ui.components.QuickHourPicker
 import com.callreminder.app.ui.components.ReliabilitySettingsSheet
 import com.callreminder.app.ui.components.ReminderEditorSheet
 import com.callreminder.app.ui.theme.AlarmAmber
@@ -126,6 +130,7 @@ private enum class ReminderTab(val title: String) {
     DONE("Done")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CallReminderHomeScreen(
     database: ReminderDatabase,
@@ -141,6 +146,7 @@ private fun CallReminderHomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(false) }
     var editingReminder by remember { mutableStateOf<CallReminder?>(null) }
+    var quickHourTarget by remember { mutableStateOf<CallReminder?>(null) }
     var showSettings by remember { mutableStateOf(false) }
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -480,6 +486,9 @@ private fun CallReminderHomeScreen(
                                     )
                                 }
                             },
+                            onQuickHours = {
+                                quickHourTarget = reminder
+                            },
                             onEdit = {
                                 editingReminder = reminder
                                 showEditor = true
@@ -587,6 +596,58 @@ private fun CallReminderHomeScreen(
             }
         )
     }
+
+    quickHourTarget?.let { target ->
+        ModalBottomSheet(
+            onDismissRequest = { quickHourTarget = null },
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+            ) {
+                Text(
+                    text = "Remind to call ${target.displayName}",
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Tap 1–24 hours to reschedule this alarm",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                QuickHourPicker(
+                    showSliderConfirmButton = true,
+                    onSelectHours = { hours ->
+                        val triggerAt = System.currentTimeMillis() + hours * 3_600_000L
+                        AlarmScheduler.cancel(context, target.id)
+                        AlarmNotificationHelper.cancelNotification(context, target.id)
+                        val updated = database.update(
+                            target.copy(
+                                scheduledTimeMillis = triggerAt,
+                                originalTimeMillis = triggerAt,
+                                status = ReminderStatus.SCHEDULED,
+                                snoozeCount = 0
+                            )
+                        )
+                        AlarmScheduler.schedule(context, updated)
+                        quickHourTarget = null
+                        selectedTab = 0
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Rescheduled ${updated.displayName} in ${hours}h (${TimeFormatter.formatTime(triggerAt)})"
+                            )
+                        }
+                    }
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -596,6 +657,7 @@ private fun ReminderCard(
     defaultSnoozeMins: Int,
     onCall: () -> Unit,
     onSnooze: () -> Unit,
+    onQuickHours: () -> Unit,
     onEdit: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onDelete: () -> Unit
@@ -781,12 +843,25 @@ private fun ReminderCard(
                 }
 
                 if (!isDone) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    TextButton(onClick = onSnooze) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    TextButton(
+                        onClick = onSnooze,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
                         Icon(Icons.Rounded.Snooze, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text("+${defaultSnoozeMins}m")
                     }
+                }
+
+                Spacer(modifier = Modifier.width(2.dp))
+                TextButton(
+                    onClick = onQuickHours,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("1–24h")
                 }
 
                 Spacer(modifier = Modifier.weight(1f))

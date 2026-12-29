@@ -1,5 +1,8 @@
 package com.callreminder.app.ui.components
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlarmOn
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +51,7 @@ import com.callreminder.app.alarm.ReliabilityStatus
 import com.callreminder.app.data.PreferencesManager
 import com.callreminder.app.ui.theme.AlarmAmber
 import com.callreminder.app.ui.theme.CallGreen
+import com.callreminder.app.util.CallLogHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,6 +71,34 @@ fun ReliabilitySettingsSheet(
     var vibrateEnabled by remember { mutableStateOf(preferences.vibrateEnabled) }
     var autoComplete by remember { mutableStateOf(preferences.autoCompleteOnCall) }
 
+    var missedPrompt by remember { mutableStateOf(preferences.missedCallPromptEnabled) }
+    var afterCallPrompt by remember { mutableStateOf(preferences.afterCallPromptEnabled) }
+    var directCall by remember { mutableStateOf(preferences.directCallEnabled) }
+
+    var hasCallLog by remember {
+        mutableStateOf(
+            CallLogHelper.hasCallLogPermission(context) && CallLogHelper.hasPhoneStatePermission(context)
+        )
+    }
+    var hasCallPhone by remember { mutableStateOf(CallLogHelper.hasCallPhonePermission(context)) }
+
+    val callIntegrationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        hasCallLog = CallLogHelper.hasCallLogPermission(context) && CallLogHelper.hasPhoneStatePermission(context)
+        hasCallPhone = CallLogHelper.hasCallPhonePermission(context)
+    }
+
+    val directCallLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCallPhone = granted
+        if (granted) {
+            directCall = true
+            preferences.directCallEnabled = true
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -81,12 +114,12 @@ fun ReliabilitySettingsSheet(
                 .navigationBarsPadding()
         ) {
             Text(
-                text = "Alarm Reliability & Settings",
+                text = "Alarm Reliability & Phone Integration",
                 style = MaterialTheme.typography.titleLarge
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Keep these enabled so reminders ring reliably even in sleep mode or after a restart.",
+                text = "Keep these enabled so reminders ring on time and work smoothly with Phone by Google.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -116,6 +149,79 @@ fun ReliabilitySettingsSheet(
                 subtitle = if (status.batteryUnrestricted) "No battery throttling" else "Recommended to stop OS from delaying alarms",
                 ok = status.batteryUnrestricted,
                 onFix = { ReliabilityChecker.openBatteryOptimizationSettings(context) }
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.PhoneInTalk,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Phone by Google integration",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ReliabilityCheckRow(
+                title = "Recent Calls & Call Prompts",
+                subtitle = if (hasCallLog) {
+                    "Enabled — detects missed & ended calls for 1–24h reminders"
+                } else {
+                    "Enable to show 1-tap 1–24h callback prompts after calls"
+                },
+                ok = hasCallLog,
+                onFix = {
+                    callIntegrationLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.READ_CALL_LOG,
+                            Manifest.permission.READ_PHONE_STATE
+                        )
+                    )
+                }
+            )
+
+            PreferenceSwitchRow(
+                title = "Missed-call 1–24h prompt",
+                subtitle = "Notify with In 1h / In 3h / Pick 1–24h after missed calls",
+                checked = missedPrompt,
+                onCheckedChange = {
+                    missedPrompt = it
+                    preferences.missedCallPromptEnabled = it
+                }
+            )
+            PreferenceSwitchRow(
+                title = "After-call 1–24h prompt",
+                subtitle = "Offer a quick callback reminder when a call ends",
+                checked = afterCallPrompt,
+                onCheckedChange = {
+                    afterCallPrompt = it
+                    preferences.afterCallPromptEnabled = it
+                }
+            )
+            PreferenceSwitchRow(
+                title = "Direct one-tap calling",
+                subtitle = if (hasCallPhone) {
+                    "Calls immediately without an extra dialer tap"
+                } else {
+                    "Allow Phone permission to call directly on tap"
+                },
+                checked = directCall && hasCallPhone,
+                onCheckedChange = { enabled ->
+                    if (enabled && !hasCallPhone) {
+                        directCallLauncher.launch(Manifest.permission.CALL_PHONE)
+                    } else {
+                        directCall = enabled
+                        preferences.directCallEnabled = enabled
+                    }
+                }
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -193,8 +299,8 @@ fun ReliabilitySettingsSheet(
                 }
             )
             PreferenceSwitchRow(
-                title = "Mark done when tapping Call",
-                subtitle = "Automatically completes one-time reminders",
+                title = "Auto-complete on call",
+                subtitle = "Marks reminder done when you call that contact",
                 checked = autoComplete,
                 onCheckedChange = {
                     autoComplete = it

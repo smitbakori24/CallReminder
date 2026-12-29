@@ -16,13 +16,16 @@ import com.callreminder.app.data.CallReminder
 import com.callreminder.app.data.PreferencesManager
 import com.callreminder.app.ui.AlarmActivity
 import com.callreminder.app.ui.MainActivity
+import com.callreminder.app.ui.QuickRemindActivity
 
 object AlarmNotificationHelper {
     const val CHANNEL_ALARM = "call_reminder_alarm_v2"
     const val CHANNEL_MISSED = "call_reminder_missed_v1"
+    const val CHANNEL_CALL_PROMPT = "call_reminder_prompt_v1"
 
     private const val NOTIFICATION_ID_OFFSET = 10_000
     private const val MISSED_ID_OFFSET = 20_000
+    private const val PROMPT_ID_OFFSET = 30_000
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -62,8 +65,19 @@ object AlarmNotificationHelper {
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
+        val promptChannel = NotificationChannel(
+            CHANNEL_CALL_PROMPT,
+            context.getString(R.string.channel_prompt_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = context.getString(R.string.channel_prompt_desc)
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+
         manager.createNotificationChannel(alarmChannel)
         manager.createNotificationChannel(missedChannel)
+        manager.createNotificationChannel(promptChannel)
     }
 
     fun buildAlarmNotification(context: Context, reminder: CallReminder): Notification {
@@ -179,6 +193,78 @@ object AlarmNotificationHelper {
         manager.notify(missedNotificationId(reminder.id), notification)
     }
 
+    fun showPostCallPromptNotification(
+        context: Context,
+        contactName: String,
+        phoneNumber: String,
+        isMissed: Boolean
+    ) {
+        ensureChannels(context)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+
+        val displayName = contactName.trim().ifEmpty { phoneNumber.trim() }
+        val notifId = PROMPT_ID_OFFSET + (kotlin.math.abs(phoneNumber.hashCode()) % 5_000)
+
+        val quickPickerIntent = Intent(context, QuickRemindActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(AlarmActionReceiver.EXTRA_CONTACT_NAME, contactName)
+            putExtra(AlarmActionReceiver.EXTRA_PHONE_NUMBER, phoneNumber)
+            putExtra(AlarmActionReceiver.EXTRA_PROMPT_NOTIFICATION_ID, notifId)
+            putExtra(QuickRemindActivity.EXTRA_IS_MISSED, isMissed)
+        }
+        val quickPickerPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId + 100,
+            quickPickerIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val in1hPending = quickHourPendingIntent(context, contactName, phoneNumber, 1, notifId)
+        val in3hPending = quickHourPendingIntent(context, contactName, phoneNumber, 3, notifId)
+
+        val title = if (isMissed) "Missed call: $displayName" else "Call ended: $displayName"
+        val body = "Tap to remind yourself to call back in 1–24 hours."
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_CALL_PROMPT)
+            .setSmallIcon(R.drawable.ic_stat_call_alarm)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(quickPickerPendingIntent)
+            .addAction(0, "In 1h", in1hPending)
+            .addAction(0, "In 3h", in3hPending)
+            .addAction(R.drawable.ic_stat_call_alarm, "Pick 1–24h", quickPickerPendingIntent)
+            .build()
+
+        manager.notify(notifId, notification)
+    }
+
+    private fun quickHourPendingIntent(
+        context: Context,
+        contactName: String,
+        phoneNumber: String,
+        hours: Int,
+        notifId: Int
+    ): PendingIntent {
+        val intent = Intent(context, AlarmActionReceiver::class.java).apply {
+            action = AlarmActionReceiver.ACTION_QUICK_SCHEDULE
+            data = Uri.parse("callreminder://quick/$notifId/$hours")
+            putExtra(AlarmActionReceiver.EXTRA_CONTACT_NAME, contactName)
+            putExtra(AlarmActionReceiver.EXTRA_PHONE_NUMBER, phoneNumber)
+            putExtra(AlarmActionReceiver.EXTRA_DELAY_HOURS, hours)
+            putExtra(AlarmActionReceiver.EXTRA_PROMPT_NOTIFICATION_ID, notifId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            notifId + hours * 1000,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     fun alarmNotificationId(reminderId: Long): Int = NOTIFICATION_ID_OFFSET + reminderId.toInt()
 
     fun missedNotificationId(reminderId: Long): Int = MISSED_ID_OFFSET + reminderId.toInt()
@@ -187,6 +273,11 @@ object AlarmNotificationHelper {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.cancel(alarmNotificationId(reminderId))
         manager.cancel(missedNotificationId(reminderId))
+    }
+
+    fun cancelNotificationById(context: Context, notificationId: Int) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(notificationId)
     }
 
     private fun actionPendingIntent(

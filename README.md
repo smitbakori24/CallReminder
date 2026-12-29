@@ -4,13 +4,13 @@
 
 ## Download / Installable APK
 
-- **Direct Download:** [CallReminder-v1.0.0.apk](https://github.com/smitbakori24/CallReminder/raw/main/releases/CallReminder-v1.0.0.apk)
-- **GitHub Release:** https://github.com/smitbakori24/CallReminder/releases/tag/v1.0.0
+- **Direct Download (Latest v1.1.0):** [CallReminder-v1.1.0.apk](https://github.com/smitbakori24/CallReminder/raw/main/releases/CallReminder-v1.1.0.apk)
+- **GitHub Release:** https://github.com/smitbakori24/CallReminder/releases/tag/v1.1.0
 - **Package ID:** `com.callreminder.app`
-- **Version:** `1.0.0` (`versionCode = 1`)
+- **Version:** `1.1.0` (`versionCode = 2`)
 - **Compatibility:** Android 8.0 (`minSdk 26`) through Android 15 (`targetSdk 35`)
-- **File Size:** ~15.8 MB (APK Signature Scheme v2 verified)
-- **SHA-256:** `e67649f3587277e36ac5dc80e303e1da1cf811b967e9a5b779e5fb08e912ca0c`
+- **File Size:** ~16 MB (APK Signature Scheme v2 verified)
+- **SHA-256:** `06d7852849e11c2a7321328a7b0e3fc23a7eb9fc9bfa4c74640bf10d8b3b8565`
 
 ### How to install on an Android device
 
