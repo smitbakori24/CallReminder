@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Call Reminder</string>
+    <string name="channel_alarm_name">Call Alarm Alerts</string>
+    <string name="channel_alarm_desc">Urgent full-screen alarm notifications when a scheduled call is due.</string>
+    <string name="channel_missed_name">Missed Call Reminders</string>
+    <string name="channel_missed_desc">Notifications for call reminders that went unanswered or occurred while powered off.</string>
+</resources>
